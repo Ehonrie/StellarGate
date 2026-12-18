@@ -1408,7 +1408,17 @@ fn dashboard_asset(body: &'static str, content_type: &'static str, req: &HeaderM
 }
 
 async fn network_info(State(state): State<Arc<AppState>>) -> Json<Value> {
-    Json(json!({ "network": state.config.network }))
+    let mut info = json!({ "network": state.config.network });
+    let algorithm = crate::webhook::signature_algorithm();
+    info["webhook_signature_algorithm"] = json!(algorithm);
+    if algorithm == "ed25519" {
+        info["webhook_signing_public_key"] = crate::webhook::ed25519_public_key(
+            &state.config.webhook_secret,
+        )
+        .map(Value::String)
+        .unwrap_or(Value::Null);
+    }
+    Json(info)
 }
 
 /// `GET /v1/assets` — list the asset codes and issuers this gateway accepts.

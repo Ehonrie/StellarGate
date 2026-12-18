@@ -912,6 +912,10 @@ pub async fn redeliver_webhook(
         .post(&delivery.url)
         .header("Content-Type", "application/json")
         .header("X-StellarGate-Signature", &signature)
+        .header(
+            "X-StellarGate-Signature-Algorithm",
+            crate::webhook::signature_algorithm(),
+        )
         .header("X-StellarGate-Timestamp", timestamp.to_string())
         // Convenience header — mirrors the `event` field already present in
         // the signed body. NOT covered by the HMAC; receivers must route on

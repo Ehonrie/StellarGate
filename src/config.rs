@@ -257,6 +257,25 @@ impl Config {
         let gateway_public =
             std::env::var("STELLAR_GATEWAY_PUBLIC").unwrap_or_else(|_| "UNCONFIGURED".to_string());
         let webhook_secret = Self::validate_webhook_secret(std::env::var("WEBHOOK_SECRET"))?;
+        let webhook_signature_algorithm = std::env::var("WEBHOOK_SIGNATURE_ALGORITHM")
+            .unwrap_or_else(|_| "hmac-sha256".to_string())
+            .trim()
+            .to_ascii_lowercase();
+        if webhook_signature_algorithm != "hmac-sha256" && webhook_signature_algorithm != "ed25519" {
+            return Err(anyhow::anyhow!(
+                "WEBHOOK_SIGNATURE_ALGORITHM must be hmac-sha256 or ed25519"
+            ));
+        }
+        if webhook_signature_algorithm == "ed25519" {
+            let seed = hex::decode(&webhook_secret).map_err(|_| {
+                anyhow::anyhow!("WEBHOOK_SECRET must be a 32-byte hex seed when using Ed25519")
+            })?;
+            if seed.len() != 32 {
+                return Err(anyhow::anyhow!(
+                    "WEBHOOK_SECRET must be a 32-byte hex seed when using Ed25519"
+                ));
+            }
+        }
         let allowed_webhook_schemes = parse_webhook_schemes(
             &std::env::var("ALLOWED_WEBHOOK_SCHEMES").unwrap_or_else(|_| "https".to_string()),
         )?;

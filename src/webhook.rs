@@ -73,6 +73,17 @@ pub fn redact_url(raw: &str) -> String {
 /// string and reject the request if `timestamp` is too far from their own clock
 /// (see the README), which is what prevents replay of an old, valid signature.
 pub fn sign(secret: &str, timestamp: i64, body: &[u8]) -> String {
+    let algorithm = signature_algorithm();
+    if algorithm == "ed25519" {
+        let Ok(seed) = hex::decode(secret) else {
+            return String::new();
+        };
+        let Ok(key) = ring::signature::Ed25519KeyPair::from_seed_unchecked(&seed) else {
+            return String::new();
+        };
+        let message = signing_message(timestamp, body);
+        return hex::encode(key.sign(&message).as_ref());
+    }
     let Ok(mut mac) = HmacSha256::new_from_slice(secret.as_bytes()) else {
         return String::new();
     };
@@ -85,6 +96,23 @@ pub fn sign(secret: &str, timestamp: i64, body: &[u8]) -> String {
 /// Check a webhook signature produced by [`sign`] for the given timestamp and
 /// body, in constant time over the hex digests. Receivers do the same check.
 pub fn verify_signature(secret: &str, timestamp: i64, body: &[u8], signature: &str) -> bool {
+    if signature_algorithm() == "ed25519" {
+        let Ok(seed) = hex::decode(secret) else {
+            return false;
+        };
+        let Ok(key) = ring::signature::Ed25519KeyPair::from_seed_unchecked(&seed) else {
+            return false;
+        };
+        let Ok(signature) = hex::decode(signature) else {
+            return false;
+        };
+        return ring::signature::UnparsedPublicKey::new(
+            &ring::signature::ED25519,
+            key.public_key().as_ref(),
+        )
+        .verify(&signing_message(timestamp, body), &signature)
+        .is_ok();
+    }
     let expected = sign(secret, timestamp, body);
     if expected.is_empty() || expected.len() != signature.len() {
         return false;
@@ -94,6 +122,33 @@ pub fn verify_signature(secret: &str, timestamp: i64, body: &[u8], signature: &s
         .zip(signature.bytes())
         .fold(0u8, |acc, (a, b)| acc | (a ^ b))
         == 0
+}
+
+/// The configured webhook signature scheme; HMAC remains the backwards-
+/// compatible default.
+pub fn signature_algorithm() -> &'static str {
+    if std::env::var("WEBHOOK_SIGNATURE_ALGORITHM")
+        .map(|value| value.trim().eq_ignore_ascii_case("ed25519"))
+        .unwrap_or(false)
+    {
+        "ed25519"
+    } else {
+        "hmac-sha256"
+    }
+}
+
+/// Derive the hex public key receivers pin when Ed25519 mode is enabled.
+pub fn ed25519_public_key(seed_hex: &str) -> Option<String> {
+    let seed = hex::decode(seed_hex).ok()?;
+    let key = ring::signature::Ed25519KeyPair::from_seed_unchecked(&seed).ok()?;
+    Some(hex::encode(key.public_key().as_ref()))
+}
+
+fn signing_message(timestamp: i64, body: &[u8]) -> Vec<u8> {
+    let mut message = timestamp.to_string().into_bytes();
+    message.push(b'.');
+    message.extend_from_slice(body);
+    message
 }
 
 /// Current Unix time in seconds, used as the webhook signing timestamp.
@@ -237,6 +292,7 @@ pub async fn dispatch(state: &AppState, payment: &db::Payment, event: &str, delt
             .post(&url)
             .header("Content-Type", "application/json")
             .header("X-StellarGate-Signature", &signature)
+            .header("X-StellarGate-Signature-Algorithm", signature_algorithm())
             .header("X-StellarGate-Timestamp", timestamp.to_string())
             .header("X-StellarGate-Event", event)
             .body(body.clone())
@@ -521,6 +577,7 @@ async fn redrive_one(state: &Arc<AppState>, delivery: db::WebhookDelivery) {
         .post(&delivery.url)
         .header("Content-Type", "application/json")
         .header("X-StellarGate-Signature", &signature)
+        .header("X-StellarGate-Signature-Algorithm", signature_algorithm())
         .header("X-StellarGate-Timestamp", timestamp.to_string())
         .header("X-StellarGate-Event", &event)
         .body(body.to_vec())

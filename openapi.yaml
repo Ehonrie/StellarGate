@@ -1389,19 +1389,25 @@ paths:
   /network:
     get:
       operationId: getNetwork
-      summary: Stellar network the gateway is configured for
+      summary: Stellar network and webhook signature metadata
       responses:
         "200":
-          description: Network identifier
+          description: Network identifier and active webhook signature scheme; Ed25519 deployments also return the public verification key.
           content:
             application/json:
               schema:
                 type: object
-                required: [network]
+                required: [network, webhook_signature_algorithm]
                 properties:
                   network:
                     type: string
                     example: testnet
+                  webhook_signature_algorithm:
+                    type: string
+                    enum: [hmac-sha256, ed25519]
+                  webhook_signing_public_key:
+                    type: string
+                    description: Hex Ed25519 public key, present only when Ed25519 signing is enabled.
 
   /assets:
     get:

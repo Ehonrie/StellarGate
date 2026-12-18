@@ -459,7 +459,8 @@ skipped are logged at `info` on every first run.
 
 | Variable | Description | Default |
 |---|---|---|
-| `WEBHOOK_SECRET` | HMAC-SHA256 signing secret. Must be **≥ 32 characters**; known placeholder values are rejected at boot. | — |
+| `WEBHOOK_SECRET` | HMAC secret (at least 32 characters) or, in Ed25519 mode, a 32-byte hex seed. Known placeholders are rejected at boot. | — |
+| `WEBHOOK_SIGNATURE_ALGORITHM` | `hmac-sha256` (default) or `ed25519`. Ed25519 uses the hex seed in `WEBHOOK_SECRET`; its public key is exposed by `GET /network`. | `hmac-sha256` |
 | `ALLOWED_WEBHOOK_SCHEMES` | Comma-separated URL schemes accepted for `webhook_url`; only `http` and `https` are allowed, case-insensitively (`HTTPS` is fine). Any other scheme, or an empty list, aborts boot (issue #971). HTTPS is enforced on `public` regardless of this value. | `https` |
 | `WEBHOOK_RETRY_ATTEMPTS` | Inline delivery attempts | `3` |
 | `WEBHOOK_RETRY_DELAY_MS` | **Base** delay between inline retries — the first step of an exponential, jittered schedule, not a fixed interval | `5000` |
@@ -1451,15 +1452,23 @@ record instead.
 | Header | Value |
 |---|---|
 | `X-StellarGate-Timestamp` | Unix seconds at signing time |
-| `X-StellarGate-Signature` | Hex HMAC-SHA256 of `"{timestamp}.{raw_body}"`, keyed with `WEBHOOK_SECRET` |
+| `X-StellarGate-Signature-Algorithm` | `hmac-sha256` or `ed25519`; receivers should require the scheme they configured |
+| `X-StellarGate-Signature` | Hex HMAC-SHA256 or Ed25519 signature over `"{timestamp}.{raw_body}"` |
 | `X-StellarGate-Event` | Convenience copy of the event type — **not signed** |
+
+HMAC-SHA256 remains the default. With `WEBHOOK_SIGNATURE_ALGORITHM=ed25519`,
+`WEBHOOK_SECRET` must be 64 hex characters encoding a 32-byte Ed25519 seed.
+Fetch and pin `webhook_signing_public_key` from `GET /network` over trusted
+HTTPS before accepting deliveries. The response identifies the selected
+algorithm; never trust a signature algorithm supplied only by an incoming
+webhook request.
 
 Binding the signature to the timestamp (Stripe-style) is what prevents indefinite replay of a captured request.
 
 1. Read the timestamp (`t`) and signature (`sig`).
 2. Reject if `abs(now − t) > tolerance`. **5 minutes** is recommended.
 3. Concatenate `"{t}.{raw_body}"` using the **exact received bytes** — verify before any JSON re-encoding, which would change them.
-4. Compute `HMAC_SHA256(WEBHOOK_SECRET, "{t}.{raw_body}")`, hex-encoded.
+4. For `hmac-sha256`, compute `HMAC_SHA256(WEBHOOK_SECRET, "{t}.{raw_body}")`. For `ed25519`, verify the Ed25519 signature over those exact bytes using the pinned network public key.
 5. Compare against `sig` in **constant time**.
 6. Only after the signature passes, read `event` from the **body**.
 
