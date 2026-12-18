@@ -819,7 +819,7 @@ pub async fn redeliver_webhook(
     ConnectInfo(_peer): ConnectInfo<SocketAddr>,
     _headers: HeaderMap,
     QueryParams(query): QueryParams<RedeliverQuery>,
-) -> Result<StatusCode, AppError> {
+) -> Result<Json<Value>, AppError> {
     // Verify payment exists and belongs to the caller. A payment owned by
     // another merchant reports the same 404 as a missing one.
     db::get_payment(&state.pool, &payment_id)
@@ -940,7 +940,7 @@ pub async fn redeliver_webhook(
     }
 
     if succeeded {
-        Ok(StatusCode::OK)
+        Ok(Json(json!({ "status": "delivered" })))
     } else {
         Err(AppError::new(
             StatusCode::BAD_GATEWAY,

@@ -1410,6 +1410,7 @@ up; no tenant or financial detail:
 ```json
 {
   "event": "payment.overpaid",
+  "network": "public",
   "payment_id": "a1b2c3d4-...",
   "status": "completed",
   "updated_at": "2026-01-01T00:00:01Z"
@@ -1421,6 +1422,7 @@ up; no tenant or financial detail:
 ```json
 {
   "event": "payment.overpaid",
+  "network": "public",
   "payment_id": "a1b2c3d4-...",
   "status": "completed",
   "updated_at": "2026-01-01T00:00:01Z",

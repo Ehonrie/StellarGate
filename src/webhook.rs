@@ -175,7 +175,8 @@ pub async fn dispatch(state: &AppState, payment: &db::Payment, event: &str, delt
         return;
     };
 
-    let payload = build_payload(payment, event, delta);
+    let mut payload = build_payload(payment, event, delta);
+    payload["network"] = json!(&state.config.network);
     let body = match serde_json::to_vec(&payload) {
         Ok(b) => b,
         Err(e) => {
